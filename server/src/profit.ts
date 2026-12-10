@@ -1,24 +1,6 @@
-import { ProfitBreakdown, ProfitSettings, ScrapedProduct } from './types.js';
+import { EbayMarketPriceRule, ProfitBreakdown, ProfitSettings, ScrapedProduct } from './types.js';
 import { resolveEbayPrice } from './ebay/provider.js';
-import { EbayMarketPriceRule } from './types.js';
-
-export function buildEbaySoldSearchUrl(query: string): string {
-  const params = new URLSearchParams({
-    _nkw: query,
-    LH_Sold: '1',
-    LH_Complete: '1',
-    _sop: '13', // End Date: recent first
-  });
-  return `https://www.ebay.com/sch/i.html?${params.toString()}`;
-}
-
-export function buildDefaultEbayQuery(product: ScrapedProduct): string {
-  if (product.ebayQuery && product.ebayQuery.trim()) {
-    return product.ebayQuery.trim();
-  }
-  const code = product.cardCode ? ` ${product.cardCode}` : '';
-  return `Pokemon card Japanese${code} ${product.title}`.trim();
-}
+import { buildResearchLinks, buildSmartEbayQuery } from './research/pokemonDict.js';
 
 export function calculateProfit(
   product: ScrapedProduct,
@@ -26,8 +8,8 @@ export function calculateProfit(
   marketRules: EbayMarketPriceRule[]
 ): ProfitBreakdown {
   const resolved = resolveEbayPrice(product, marketRules);
-  const query = resolved.ebayQuery || buildDefaultEbayQuery(product);
-  const ebaySoldSearchUrl = buildEbaySoldSearchUrl(query);
+  const ebayQueryUsed = resolved.ebayQuery || buildSmartEbayQuery(product);
+  const researchLinks = buildResearchLinks(product, ebayQueryUsed);
 
   if (resolved.priceUsd === null || Number.isNaN(resolved.priceUsd) || resolved.priceUsd <= 0) {
     return {
@@ -41,7 +23,9 @@ export function calculateProfit(
       netProfitJpy: null,
       roiPercent: null,
       isPickup: false,
-      ebaySoldSearchUrl,
+      ebayQueryUsed,
+      ebaySoldSearchUrl: researchLinks.ebaySoldUrl,
+      researchLinks,
     };
   }
 
@@ -73,6 +57,8 @@ export function calculateProfit(
     netProfitJpy,
     roiPercent,
     isPickup,
-    ebaySoldSearchUrl,
+    ebayQueryUsed,
+    ebaySoldSearchUrl: researchLinks.ebaySoldUrl,
+    researchLinks,
   };
 }

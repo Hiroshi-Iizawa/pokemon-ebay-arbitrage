@@ -2,12 +2,30 @@ export type SourceId = 'mock' | 'rakuten' | 'yahoo' | 'cardrush' | 'hareruya2';
 
 export type ListingStatus = 'none' | 'candidate' | 'listed' | 'out_of_stock_alert';
 
+export interface EbayApiMarketSnapshot {
+  query: string;
+  medianPriceUsd: number;
+  minPriceUsd: number;
+  maxPriceUsd: number;
+  listingCount: number;
+  fetchedAt: string;
+}
+
+export interface ResearchLinks {
+  ebaySoldUrl: string;
+  ebayActiveUrl: string;
+  priceChartingUrl: string;
+  mercariUrl: string;
+  surugayaUrl: string;
+}
+
 export interface ScrapedProduct {
   id: string;
   source: SourceId;
   shopName: string;
   title: string;
   cardCode?: string;
+  rarity?: string;
   condition?: string;
   domesticPriceJpy: number;
   inStock: boolean;
@@ -19,6 +37,8 @@ export interface ScrapedProduct {
   ebayQuery?: string;
   /** User-overridden eBay selling price in USD */
   manualEbayPriceUsd?: number | null;
+  /** Live market snapshot fetched from official eBay Browse API */
+  ebayApiMarket?: EbayApiMarketSnapshot | null;
   /** User workflow status for dropshipping management */
   listingStatus?: ListingStatus;
   memo?: string;
@@ -41,7 +61,7 @@ export interface EbayMarketPriceRule {
 
 export interface ProfitBreakdown {
   ebayPriceUsd: number | null;
-  ebayPriceSource: 'manual' | 'mock_market' | 'unmatched';
+  ebayPriceSource: 'manual' | 'ebay_api' | 'mock_market' | 'unmatched';
   ebayPriceJpy: number | null;
   ebayFeeJpy: number | null;
   shippingJpy: number;
@@ -50,7 +70,9 @@ export interface ProfitBreakdown {
   netProfitJpy: number | null;
   roiPercent: number | null;
   isPickup: boolean;
+  ebayQueryUsed: string;
   ebaySoldSearchUrl: string;
+  researchLinks: ResearchLinks;
 }
 
 export interface EvaluatedProduct extends ScrapedProduct {
@@ -69,19 +91,24 @@ export interface ScrapeSourceReport {
 export interface ApiKeysConfig {
   rakutenAppId: string;
   yahooAppId: string;
+  ebayClientId: string;
+  ebayClientSecret: string;
 }
 
 export interface ApiKeysStatus {
   rakutenConfigured: boolean;
   yahooConfigured: boolean;
+  ebayConfigured: boolean;
   rakutenSource: 'env' | 'ui' | 'none';
   yahooSource: 'env' | 'ui' | 'none';
+  ebaySource: 'env' | 'ui' | 'none';
 }
 
 export interface DatabaseState {
   settings: ProfitSettings;
   products: ScrapedProduct[];
   ebayMarketRules: EbayMarketPriceRule[];
+  watchKeywords: string[];
   apiKeys?: Partial<ApiKeysConfig>;
   lastScrapedAt: string | null;
 }

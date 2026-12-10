@@ -2,7 +2,7 @@ import { EbayMarketPriceRule, ScrapedProduct } from '../types.js';
 
 export interface ResolvedEbayPrice {
   priceUsd: number | null;
-  source: 'manual' | 'mock_market' | 'unmatched';
+  source: 'manual' | 'ebay_api' | 'mock_market' | 'unmatched';
   ebayQuery?: string;
 }
 
@@ -10,11 +10,8 @@ export interface ResolvedEbayPrice {
  * Resolve eBay market price for a domestic product.
  * Priority:
  *  1. Manual override saved on the product (manualEbayPriceUsd)
- *  2. Local mock/market rules matching cardCode or title keyword
- *
- * Note: To connect the official eBay Browse API later, implement
- * `fetchFromEbayBrowseApi()` using OAuth2 client credentials
- * (EBAY_CLIENT_ID / EBAY_CLIENT_SECRET) and cache results here.
+ *  2. Live eBay Browse API median price (ebayApiMarket.medianPriceUsd)
+ *  3. Local mock/market rules matching cardCode or title keyword
  */
 export function resolveEbayPrice(
   product: ScrapedProduct,
@@ -29,6 +26,18 @@ export function resolveEbayPrice(
       priceUsd: product.manualEbayPriceUsd,
       source: 'manual',
       ebayQuery: product.ebayQuery,
+    };
+  }
+
+  if (
+    product.ebayApiMarket &&
+    typeof product.ebayApiMarket.medianPriceUsd === 'number' &&
+    product.ebayApiMarket.medianPriceUsd > 0
+  ) {
+    return {
+      priceUsd: product.ebayApiMarket.medianPriceUsd,
+      source: 'ebay_api',
+      ebayQuery: product.ebayQuery || product.ebayApiMarket.query,
     };
   }
 

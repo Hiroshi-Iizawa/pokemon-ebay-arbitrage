@@ -23,15 +23,63 @@ export function fetchProducts() {
   return request<{
     settings: ProfitSettings;
     apiKeysStatus: ApiKeysStatus;
+    watchKeywords: string[];
     lastScrapedAt: string | null;
     products: EvaluatedProduct[];
   }>('/api/products');
 }
 
-export function saveApiKeys(payload: { rakutenAppId?: string; yahooAppId?: string }) {
+export function saveApiKeys(payload: {
+  rakutenAppId?: string;
+  yahooAppId?: string;
+  ebayClientId?: string;
+  ebayClientSecret?: string;
+}) {
   return request<ApiKeysStatus>('/api/api-keys', {
     method: 'PUT',
     body: JSON.stringify(payload),
+  });
+}
+
+export function saveWatchKeywords(watchKeywords: string[]) {
+  return request<{ watchKeywords: string[] }>('/api/watch-keywords', {
+    method: 'PUT',
+    body: JSON.stringify({ watchKeywords }),
+  });
+}
+
+export function runBatchResearch(source: ScrapeTarget, keywords?: string[]) {
+  return request<{
+    keywordCount: number;
+    totalCollected: number;
+    pickupCount: number;
+    reports: Array<ScrapeSourceReport & { keyword: string }>;
+    lastScrapedAt: string | null;
+    products: EvaluatedProduct[];
+  }>('/api/research/batch', {
+    method: 'POST',
+    body: JSON.stringify({ source, keywords }),
+  });
+}
+
+export function fetchEbayPriceForProduct(id: string, ebayQuery?: string) {
+  return request<{
+    products: EvaluatedProduct[];
+  }>(`/api/products/${encodeURIComponent(id)}/fetch-ebay`, {
+    method: 'POST',
+    body: JSON.stringify({ ebayQuery }),
+  });
+}
+
+export function fetchEbayPricesBatch(limit = 15) {
+  return request<{
+    attempted: number;
+    successCount: number;
+    errors: Array<{ id: string; title: string; error: string }>;
+    products: EvaluatedProduct[];
+  }>('/api/products/fetch-ebay-batch', {
+    method: 'POST',
+    body: JSON.stringify({ limit }),
   });
 }
 

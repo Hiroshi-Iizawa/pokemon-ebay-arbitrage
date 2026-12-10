@@ -5,6 +5,7 @@ import {
   ApiKeysConfig,
   ApiKeysStatus,
   DatabaseState,
+  EbayApiMarketSnapshot,
   EbayMarketPriceRule,
   ListingStatus,
   ProfitSettings,
@@ -23,6 +24,15 @@ export const DEFAULT_SETTINGS: ProfitSettings = {
   otherCostJpy: 300,
   minProfitJpy: 3000,
 };
+
+export const DEFAULT_WATCH_KEYWORDS: string[] = [
+  'ピカチュウex SAR',
+  'ブラッキーex SAR',
+  'リザードンex SAR',
+  'リーリエのピッピex SAR',
+  'ナンジャモ SAR',
+  'ゲンガーVMAX SA',
+];
 
 export const DEFAULT_EBAY_MARKET_RULES: EbayMarketPriceRule[] = [
   {
@@ -127,6 +137,9 @@ export async function loadStore(): Promise<DatabaseState> {
         ebayMarketRules: Array.isArray(parsed.ebayMarketRules)
           ? parsed.ebayMarketRules
           : DEFAULT_EBAY_MARKET_RULES,
+        watchKeywords: Array.isArray(parsed.watchKeywords)
+          ? parsed.watchKeywords
+          : [...DEFAULT_WATCH_KEYWORDS],
         apiKeys: parsed.apiKeys ?? {},
         lastScrapedAt: parsed.lastScrapedAt ?? null,
       };
@@ -141,6 +154,8 @@ export async function loadStore(): Promise<DatabaseState> {
     settings: { ...DEFAULT_SETTINGS },
     products: demoProducts,
     ebayMarketRules: [...DEFAULT_EBAY_MARKET_RULES],
+    watchKeywords: [...DEFAULT_WATCH_KEYWORDS],
+    apiKeys: {},
     lastScrapedAt: new Date().toISOString(),
   };
   saveState(initial);
@@ -177,6 +192,7 @@ export async function upsertProducts(incoming: ScrapedProduct[]): Promise<Scrape
         ...prev,
         ...item,
         manualEbayPriceUsd: prev.manualEbayPriceUsd,
+        ebayApiMarket: prev.ebayApiMarket,
         ebayQuery: prev.ebayQuery || item.ebayQuery,
         listingStatus: becameOutOfStock ? 'out_of_stock_alert' : prev.listingStatus,
         memo: prev.memo,
@@ -283,6 +299,7 @@ export async function resetDemoData(): Promise<DatabaseState> {
     settings: { ...DEFAULT_SETTINGS },
     products: demoProducts,
     ebayMarketRules: [...DEFAULT_EBAY_MARKET_RULES],
+    watchKeywords: prev.watchKeywords?.length ? prev.watchKeywords : [...DEFAULT_WATCH_KEYWORDS],
     apiKeys: prev.apiKeys ?? {},
     lastScrapedAt: new Date().toISOString(),
   };
@@ -290,11 +307,38 @@ export async function resetDemoData(): Promise<DatabaseState> {
   return next;
 }
 
+export async function updateWatchKeywords(keywords: string[]): Promise<string[]> {
+  const db = await loadStore();
+  const cleaned = Array.from(
+    new Set(keywords.map((k) => k.trim()).filter((k) => k.length > 0))
+  ).slice(0, 30);
+  saveState({ ...db, watchKeywords: cleaned });
+  return cleaned;
+}
+
+export async function updateProductEbayApiMarket(
+  id: string,
+  snapshot: EbayApiMarketSnapshot
+): Promise<ScrapedProduct | null> {
+  const db = await loadStore();
+  const idx = db.products.findIndex((p) => p.id === id);
+  if (idx === -1) return null;
+  const nextProducts = [...db.products];
+  nextProducts[idx] = {
+    ...db.products[idx],
+    ebayApiMarket: snapshot,
+  };
+  saveState({ ...db, products: nextProducts });
+  return nextProducts[idx];
+}
+
 export async function getResolvedApiKeys(): Promise<ApiKeysConfig> {
   const db = await loadStore();
   return {
     rakutenAppId: (db.apiKeys?.rakutenAppId || process.env.RAKUTEN_APP_ID || '').trim(),
     yahooAppId: (db.apiKeys?.yahooAppId || process.env.YAHOO_APP_ID || '').trim(),
+    ebayClientId: (db.apiKeys?.ebayClientId || process.env.EBAY_CLIENT_ID || '').trim(),
+    ebayClientSecret: (db.apiKeys?.ebayClientSecret || process.env.EBAY_CLIENT_SECRET || '').trim(),
   };
 }
 
@@ -304,12 +348,20 @@ export async function getApiKeysStatus(): Promise<ApiKeysStatus> {
   const envRakuten = (process.env.RAKUTEN_APP_ID || '').trim();
   const uiYahoo = (db.apiKeys?.yahooAppId || '').trim();
   const envYahoo = (process.env.YAHOO_APP_ID || '').trim();
+  const uiEbay = Boolean(
+    (db.apiKeys?.ebayClientId || '').trim() && (db.apiKeys?.ebayClientSecret || '').trim()
+  );
+  const envEbay = Boolean(
+    (process.env.EBAY_CLIENT_ID || '').trim() && (process.env.EBAY_CLIENT_SECRET || '').trim()
+  );
 
   return {
     rakutenConfigured: Boolean(uiRakuten || envRakuten),
     yahooConfigured: Boolean(uiYahoo || envYahoo),
+    ebayConfigured: uiEbay || envEbay,
     rakutenSource: uiRakuten ? 'ui' : envRakuten ? 'env' : 'none',
     yahooSource: uiYahoo ? 'ui' : envYahoo ? 'env' : 'none',
+    ebaySource: uiEbay ? 'ui' : envEbay ? 'env' : 'none',
   };
 }
 
@@ -323,6 +375,12 @@ export async function saveApiKeys(partial: Partial<ApiKeysConfig>): Promise<ApiK
   }
   if (partial.yahooAppId !== undefined) {
     nextApiKeys.yahooAppId = partial.yahooAppId.trim();
+  }
+  if (partial.ebayClientId !== undefined) {
+    nextApiKeys.ebayClientId = partial.ebayClientId.trim();
+  }
+  if (partial.ebayClientSecret !== undefined) {
+    nextApiKeys.ebayClientSecret = partial.ebayClientSecret.trim();
   }
   saveState({ ...db, apiKeys: nextApiKeys });
   return getApiKeysStatus();

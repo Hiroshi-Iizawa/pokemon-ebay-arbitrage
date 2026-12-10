@@ -5,7 +5,9 @@ import {
   Download,
   ExternalLink,
   Filter,
+  Globe,
   KeyRound,
+  Layers,
   Package,
   Plus,
   RefreshCw,
@@ -15,15 +17,20 @@ import {
   Sparkles,
   Trash2,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import {
   createManualProduct,
+  fetchEbayPriceForProduct,
+  fetchEbayPricesBatch,
   fetchProducts,
   removeProduct,
   resetDemo,
+  runBatchResearch,
   runScrape,
   saveApiKeys,
   saveSettings,
+  saveWatchKeywords,
   updateEbayPrice,
   updateListingStatus,
 } from './api';
@@ -76,12 +83,29 @@ export default function App() {
   const [apiKeysStatus, setApiKeysStatus] = useState<ApiKeysStatus>({
     rakutenConfigured: false,
     yahooConfigured: false,
+    ebayConfigured: false,
     rakutenSource: 'none',
     yahooSource: 'none',
+    ebaySource: 'none',
   });
   const [showApiModal, setShowApiModal] = useState(false);
-  const [apiKeyForm, setApiKeyForm] = useState({ rakutenAppId: '', yahooAppId: '' });
+  const [apiKeyForm, setApiKeyForm] = useState({
+    rakutenAppId: '',
+    yahooAppId: '',
+    ebayClientId: '',
+    ebayClientSecret: '',
+  });
   const [savingApiKeys, setSavingApiKeys] = useState(false);
+
+  // Watch keywords & batch research
+  const [watchKeywords, setWatchKeywords] = useState<string[]>([]);
+  const [newWatchKeyword, setNewWatchKeyword] = useState('');
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchSummary, setBatchSummary] = useState<string | null>(null);
+
+  // eBay API fetching state
+  const [fetchingEbayId, setFetchingEbayId] = useState<string | null>(null);
+  const [fetchingEbayBatch, setFetchingEbayBatch] = useState(false);
 
   // Filters
   const [pickupOnly, setPickupOnly] = useState(true);
@@ -113,6 +137,7 @@ export default function App() {
         setSettings(data.settings);
         setSettingsDraft(data.settings);
         setApiKeysStatus(data.apiKeysStatus);
+        setWatchKeywords(data.watchKeywords ?? []);
         setLastScrapedAt(data.lastScrapedAt);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'データ取得に失敗しました');
@@ -256,17 +281,112 @@ export default function App() {
     setSavingApiKeys(true);
     setErrorMsg(null);
     try {
-      const payload: { rakutenAppId?: string; yahooAppId?: string } = {};
+      const payload: {
+        rakutenAppId?: string;
+        yahooAppId?: string;
+        ebayClientId?: string;
+        ebayClientSecret?: string;
+      } = {};
       if (apiKeyForm.rakutenAppId.trim()) payload.rakutenAppId = apiKeyForm.rakutenAppId.trim();
       if (apiKeyForm.yahooAppId.trim()) payload.yahooAppId = apiKeyForm.yahooAppId.trim();
+      if (apiKeyForm.ebayClientId.trim()) payload.ebayClientId = apiKeyForm.ebayClientId.trim();
+      if (apiKeyForm.ebayClientSecret.trim()) {
+        payload.ebayClientSecret = apiKeyForm.ebayClientSecret.trim();
+      }
       const status = await saveApiKeys(payload);
       setApiKeysStatus(status);
-      setApiKeyForm({ rakutenAppId: '', yahooAppId: '' });
+      setApiKeyForm({
+        rakutenAppId: '',
+        yahooAppId: '',
+        ebayClientId: '',
+        ebayClientSecret: '',
+      });
       setShowApiModal(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'APIキー保存に失敗しました');
     } finally {
       setSavingApiKeys(false);
+    }
+  }
+
+  async function handleAddWatchKeyword(e: FormEvent) {
+    e.preventDefault();
+    const kw = newWatchKeyword.trim();
+    if (!kw || watchKeywords.includes(kw)) return;
+    try {
+      const res = await saveWatchKeywords([...watchKeywords, kw]);
+      setWatchKeywords(res.watchKeywords);
+      setNewWatchKeyword('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'キーワード追加に失敗しました');
+    }
+  }
+
+  async function handleRemoveWatchKeyword(kw: string) {
+    try {
+      const res = await saveWatchKeywords(watchKeywords.filter((k) => k !== kw));
+      setWatchKeywords(res.watchKeywords);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'キーワード削除に失敗しました');
+    }
+  }
+
+  async function handleRunBatchResearch() {
+    if (watchKeywords.length === 0) return;
+    setBatchRunning(true);
+    setBatchSummary(null);
+    setErrorMsg(null);
+    try {
+      const res = await runBatchResearch(scrapeSource, watchKeywords);
+      setProducts(res.products);
+      setLastScrapedAt(res.lastScrapedAt);
+      const errCount = res.reports.filter((r) => !r.ok).length;
+      setBatchSummary(
+        `一括リサーチ完了: ${res.keywordCount}キーワード巡回 / ${res.totalCollected}件取得 / ピックアップ ${res.pickupCount}件${
+          errCount > 0 ? ` (エラー ${errCount}件)` : ''
+        }`
+      );
+      setScrapeReports(res.reports.slice(0, 8));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '一括リサーチに失敗しました');
+    } finally {
+      setBatchRunning(false);
+    }
+  }
+
+  async function handleFetchEbaySingle(product: EvaluatedProduct) {
+    setFetchingEbayId(product.id);
+    setErrorMsg(null);
+    try {
+      const res = await fetchEbayPriceForProduct(product.id, product.profit.ebayQueryUsed);
+      setProducts(res.products);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'eBay相場の取得に失敗しました');
+    } finally {
+      setFetchingEbayId(null);
+    }
+  }
+
+  async function handleFetchEbayBatch() {
+    setFetchingEbayBatch(true);
+    setErrorMsg(null);
+    setBatchSummary(null);
+    try {
+      const res = await fetchEbayPricesBatch(15);
+      setProducts(res.products);
+      if (res.errors.length > 0 && res.successCount === 0) {
+        setErrorMsg(res.errors[0].error);
+      } else {
+        setBatchSummary(
+          `eBay公式API相場更新: ${res.successCount}/${res.attempted}件取得完了${
+            res.errors.length > 0 ? ` (一部エラー ${res.errors.length}件)` : ''
+          }`
+        );
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'eBay一括取得に失敗しました');
+    } finally {
+      setFetchingEbayBatch(false);
     }
   }
 
@@ -408,6 +528,9 @@ export default function App() {
             <span className={`badge ${apiKeysStatus.yahooConfigured ? 'badge-pickup' : 'badge-mock'}`}>
               Yahoo! API: {apiKeysStatus.yahooConfigured ? '設定済み' : '未設定'}
             </span>
+            <span className={`badge ${apiKeysStatus.ebayConfigured ? 'badge-pickup' : 'badge-mock'}`}>
+              eBay API: {apiKeysStatus.ebayConfigured ? '設定済み' : '未設定'}
+            </span>
           </div>
         </div>
         <form className="scrape-form" onSubmit={handleScrape}>
@@ -450,6 +573,100 @@ export default function App() {
               {kw}
             </button>
           ))}
+        </div>
+
+        {/* Watch Keywords Batch Research */}
+        <div
+          style={{
+            marginTop: 14,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+              marginBottom: 8,
+            }}
+          >
+            <div style={{ fontSize: '0.84rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Layers size={15} color="#60a5fa" />
+              ウォッチキーワード一括リサーチ（{watchKeywords.length}件登録中）
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleRunBatchResearch}
+                disabled={batchRunning || watchKeywords.length === 0}
+              >
+                <RefreshCw size={14} className={batchRunning ? 'spin' : ''} />
+                {batchRunning ? '一括巡回中...' : 'ウォッチ一括リサーチ実行'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={handleFetchEbayBatch}
+                disabled={fetchingEbayBatch}
+                title="在庫あり商品のeBay相場を公式Browse APIで一括取得"
+              >
+                <Globe size={14} className={fetchingEbayBatch ? 'spin' : ''} />
+                {fetchingEbayBatch ? 'eBay相場取得中...' : 'eBay相場を一括取得 (API)'}
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            {watchKeywords.map((kw) => (
+              <span
+                key={kw}
+                className="chip"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'default' }}
+              >
+                {kw}
+                <button
+                  type="button"
+                  onClick={() => handleRemoveWatchKeyword(kw)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#94a3b8',
+                    cursor: 'pointer',
+                    padding: 0,
+                    display: 'inline-flex',
+                  }}
+                  title="削除"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+            <form onSubmit={handleAddWatchKeyword} style={{ display: 'inline-flex', gap: 4 }}>
+              <input
+                className="input"
+                style={{ padding: '4px 8px', fontSize: '0.78rem', width: 170 }}
+                placeholder="+ ウォッチ語を追加..."
+                value={newWatchKeyword}
+                onChange={(e) => setNewWatchKeyword(e.target.value)}
+              />
+              <button className="btn" style={{ padding: '4px 10px', fontSize: '0.78rem' }} type="submit">
+                追加
+              </button>
+            </form>
+          </div>
+
+          {batchSummary && (
+            <div className="report-list">
+              <div className="report-pill ok">
+                <CheckCircle2 size={14} />
+                {batchSummary}
+              </div>
+            </div>
+          )}
         </div>
 
         {scrapeReports.length > 0 && (
@@ -696,13 +913,42 @@ export default function App() {
                         {p.profit.ebayPriceSource === 'manual' && (
                           <span className="badge badge-manual">手動</span>
                         )}
+                        {p.profit.ebayPriceSource === 'ebay_api' && (
+                          <span className="badge badge-pickup">eBay API</span>
+                        )}
                         {p.profit.ebayPriceSource === 'mock_market' && (
                           <span className="badge badge-mock">モック</span>
                         )}
+                        <button
+                          type="button"
+                          className="btn btn-icon"
+                          onClick={() => handleFetchEbaySingle(p)}
+                          disabled={fetchingEbayId === p.id}
+                          title={`eBay公式APIで相場を取得 (${p.profit.ebayQueryUsed})`}
+                        >
+                          <Globe size={13} className={fetchingEbayId === p.id ? 'spin' : ''} color="#60a5fa" />
+                        </button>
                       </div>
-                      <div className="cost-sub" style={{ marginTop: 4 }}>
-                        <a href={p.profit.ebaySoldSearchUrl} target="_blank" rel="noreferrer">
-                          eBay Sold相場を見る <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
+                      {p.ebayApiMarket && (
+                        <div className="cost-sub" style={{ marginTop: 2, color: '#6ee7b7' }}>
+                          API範囲: ${p.ebayApiMarket.minPriceUsd}〜${p.ebayApiMarket.maxPriceUsd} ({p.ebayApiMarket.listingCount}件)
+                        </div>
+                      )}
+                      <div className="cost-sub" style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        <a href={p.profit.researchLinks.ebaySoldUrl} target="_blank" rel="noreferrer">
+                          eBay Sold <ExternalLink size={10} style={{ verticalAlign: 'middle' }} />
+                        </a>
+                        <a href={p.profit.researchLinks.ebayActiveUrl} target="_blank" rel="noreferrer">
+                          出品中
+                        </a>
+                        <a href={p.profit.researchLinks.priceChartingUrl} target="_blank" rel="noreferrer">
+                          PriceCharting
+                        </a>
+                        <a href={p.profit.researchLinks.mercariUrl} target="_blank" rel="noreferrer">
+                          メルカリ
+                        </a>
+                        <a href={p.profit.researchLinks.surugayaUrl} target="_blank" rel="noreferrer">
+                          駿河屋
                         </a>
                       </div>
                     </td>
@@ -796,6 +1042,40 @@ export default function App() {
                   <div className="cost-sub" style={{ marginTop: 4 }}>
                     <a href="https://e.developer.yahoo.co.jp/" target="_blank" rel="noreferrer">
                       Yahoo!デベロッパーネットワークで無料発行 <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
+                    </a>
+                  </div>
+                </div>
+
+                <div className="field full">
+                  <label>
+                    eBay 公式 Browse API (EBAY_CLIENT_ID / SECRET){' '}
+                    <span className={`badge ${apiKeysStatus.ebayConfigured ? 'badge-pickup' : 'badge-mock'}`}>
+                      {apiKeysStatus.ebayConfigured ? `設定済み (${apiKeysStatus.ebaySource})` : '未設定'}
+                    </span>
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <input
+                      className="input"
+                      type="password"
+                      placeholder="Client ID (App ID)"
+                      value={apiKeyForm.ebayClientId}
+                      onChange={(e) =>
+                        setApiKeyForm({ ...apiKeyForm, ebayClientId: e.target.value })
+                      }
+                    />
+                    <input
+                      className="input"
+                      type="password"
+                      placeholder="Client Secret (Cert ID)"
+                      value={apiKeyForm.ebayClientSecret}
+                      onChange={(e) =>
+                        setApiKeyForm({ ...apiKeyForm, ebayClientSecret: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="cost-sub" style={{ marginTop: 4 }}>
+                    <a href="https://developer.ebay.com/" target="_blank" rel="noreferrer">
+                      eBay Developers Program で無料発行 <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
                     </a>
                   </div>
                 </div>

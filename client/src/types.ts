@@ -5,8 +5,27 @@ export type ListingStatus = 'none' | 'candidate' | 'listed' | 'out_of_stock_aler
 export interface ApiKeysStatus {
   rakutenConfigured: boolean;
   yahooConfigured: boolean;
+  ebayConfigured: boolean;
   rakutenSource: 'env' | 'ui' | 'none';
   yahooSource: 'env' | 'ui' | 'none';
+  ebaySource: 'env' | 'ui' | 'none';
+}
+
+export interface EbayApiMarketSnapshot {
+  query: string;
+  medianPriceUsd: number;
+  minPriceUsd: number;
+  maxPriceUsd: number;
+  listingCount: number;
+  fetchedAt: string;
+}
+
+export interface ResearchLinks {
+  ebaySoldUrl: string;
+  ebayActiveUrl: string;
+  priceChartingUrl: string;
+  mercariUrl: string;
+  surugayaUrl: string;
 }
 
 export interface ProfitSettings {
@@ -19,7 +38,7 @@ export interface ProfitSettings {
 
 export interface ProfitBreakdown {
   ebayPriceUsd: number | null;
-  ebayPriceSource: 'manual' | 'mock_market' | 'unmatched';
+  ebayPriceSource: 'manual' | 'ebay_api' | 'mock_market' | 'unmatched';
   ebayPriceJpy: number | null;
   ebayFeeJpy: number | null;
   shippingJpy: number;
@@ -28,7 +47,9 @@ export interface ProfitBreakdown {
   netProfitJpy: number | null;
   roiPercent: number | null;
   isPickup: boolean;
+  ebayQueryUsed: string;
   ebaySoldSearchUrl: string;
+  researchLinks: ResearchLinks;
 }
 
 export interface EvaluatedProduct {
@@ -37,6 +58,7 @@ export interface EvaluatedProduct {
   shopName: string;
   title: string;
   cardCode?: string;
+  rarity?: string;
   condition?: string;
   domesticPriceJpy: number;
   inStock: boolean;
@@ -46,6 +68,7 @@ export interface EvaluatedProduct {
   scrapedAt: string;
   ebayQuery?: string;
   manualEbayPriceUsd?: number | null;
+  ebayApiMarket?: EbayApiMarketSnapshot | null;
   listingStatus?: ListingStatus;
   memo?: string;
   profit: ProfitBreakdown;
