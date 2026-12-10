@@ -4,7 +4,9 @@
 
 ## 主な機能
 
-- **国内サイト スクレイピング（アダプター構成）**
+- **国内在庫データ取得（公式API優先＋スクレイピング対応）**
+  - **楽天市場 公式API** (`server/src/scrapers/rakutenApi.ts`) — 規約順守・安全・高速
+  - **Yahoo!ショッピング 公式API v3** (`server/src/scrapers/yahooApi.ts`) — 規約順守・安全・高速
   - カードラッシュ (`server/src/scrapers/cardrushScraper.ts`)
   - 晴れる屋2 (`server/src/scrapers/hareruya2Scraper.ts`)
   - デモ用モックデータ (`server/src/scrapers/mockScraper.ts`)
@@ -27,6 +29,10 @@ Node.js 20+ を推奨します。
 ```bash
 # 依存パッケージを一括インストール
 npm run install:all
+
+# (任意) 楽天API / Yahoo!ショッピングAPIキーを .env で設定する場合
+cp server/.env.example server/.env
+# ※アプリ起動後、画面右上の「APIキー設定」ボタンからも登録できます
 
 # ローカルサーバー起動 (API: http://localhost:3001 / Web: http://localhost:5173)
 npm run dev

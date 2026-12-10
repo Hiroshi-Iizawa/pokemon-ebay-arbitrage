@@ -4,5 +4,7 @@ client/node_modules/
 server/dist/
 client/dist/
 server/data/db.json
+.env
+server/.env
 *.tsbuildinfo
 .DS_Store

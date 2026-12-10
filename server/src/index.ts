@@ -1,10 +1,13 @@
 import express from 'express';
 import cors from 'cors';
+import { loadLocalEnv } from './env.js';
 import {
   addManualProduct,
   deleteProduct,
+  getApiKeysStatus,
   loadStore,
   resetDemoData,
+  saveApiKeys,
   updateProductEbayPrice,
   updateProductStatus,
   updateSettings,
@@ -13,6 +16,8 @@ import {
 import { calculateProfit } from './profit.js';
 import { SCRAPERS } from './scrapers/index.js';
 import { EvaluatedProduct, ListingStatus, ScrapeSourceReport, SourceId } from './types.js';
+
+loadLocalEnv();
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -55,10 +60,29 @@ app.put('/api/settings', async (req, res) => {
   }
 });
 
+app.get('/api/api-keys', async (_req, res) => {
+  const status = await getApiKeysStatus();
+  res.json(status);
+});
+
+app.put('/api/api-keys', async (req, res) => {
+  const { rakutenAppId, yahooAppId } = (req.body ?? {}) as {
+    rakutenAppId?: string;
+    yahooAppId?: string;
+  };
+  const status = await saveApiKeys({
+    ...(rakutenAppId !== undefined ? { rakutenAppId } : {}),
+    ...(yahooAppId !== undefined ? { yahooAppId } : {}),
+  });
+  res.json(status);
+});
+
 app.get('/api/products', async (_req, res) => {
   const db = await loadStore();
+  const apiKeysStatus = await getApiKeysStatus();
   res.json({
     settings: db.settings,
+    apiKeysStatus,
     lastScrapedAt: db.lastScrapedAt,
     products: evaluateAll(db.products, db.settings, db.ebayMarketRules),
   });
@@ -66,16 +90,18 @@ app.get('/api/products', async (_req, res) => {
 
 app.post('/api/scrape', async (req, res) => {
   const { source = 'mock', keyword = '' } = (req.body ?? {}) as {
-    source?: SourceId | 'all_live' | 'all';
+    source?: SourceId | 'all_api' | 'all_live' | 'all';
     keyword?: string;
   };
 
   const targetSources: SourceId[] =
     source === 'all'
-      ? ['mock', 'cardrush', 'hareruya2']
-      : source === 'all_live'
-        ? ['cardrush', 'hareruya2']
-        : [source];
+      ? ['mock', 'rakuten', 'yahoo', 'cardrush', 'hareruya2']
+      : source === 'all_api'
+        ? ['rakuten', 'yahoo']
+        : source === 'all_live'
+          ? ['cardrush', 'hareruya2']
+          : [source];
 
   const reports: ScrapeSourceReport[] = [];
   const collected = [];

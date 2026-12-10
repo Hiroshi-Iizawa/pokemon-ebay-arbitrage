@@ -1,4 +1,5 @@
 import {
+  ApiKeysStatus,
   EvaluatedProduct,
   ListingStatus,
   ProfitSettings,
@@ -21,9 +22,17 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 export function fetchProducts() {
   return request<{
     settings: ProfitSettings;
+    apiKeysStatus: ApiKeysStatus;
     lastScrapedAt: string | null;
     products: EvaluatedProduct[];
   }>('/api/products');
+}
+
+export function saveApiKeys(payload: { rakutenAppId?: string; yahooAppId?: string }) {
+  return request<ApiKeysStatus>('/api/api-keys', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
 }
 
 export function saveSettings(settings: ProfitSettings) {

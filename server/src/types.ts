@@ -1,4 +1,4 @@
-export type SourceId = 'mock' | 'cardrush' | 'hareruya2';
+export type SourceId = 'mock' | 'rakuten' | 'yahoo' | 'cardrush' | 'hareruya2';
 
 export type ListingStatus = 'none' | 'candidate' | 'listed' | 'out_of_stock_alert';
 
@@ -66,9 +66,22 @@ export interface ScrapeSourceReport {
   error?: string;
 }
 
+export interface ApiKeysConfig {
+  rakutenAppId: string;
+  yahooAppId: string;
+}
+
+export interface ApiKeysStatus {
+  rakutenConfigured: boolean;
+  yahooConfigured: boolean;
+  rakutenSource: 'env' | 'ui' | 'none';
+  yahooSource: 'env' | 'ui' | 'none';
+}
+
 export interface DatabaseState {
   settings: ProfitSettings;
   products: ScrapedProduct[];
   ebayMarketRules: EbayMarketPriceRule[];
+  apiKeys?: Partial<ApiKeysConfig>;
   lastScrapedAt: string | null;
 }

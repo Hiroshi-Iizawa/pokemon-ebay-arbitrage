@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ApiKeysConfig,
+  ApiKeysStatus,
   DatabaseState,
   EbayMarketPriceRule,
   ListingStatus,
@@ -125,6 +127,7 @@ export async function loadStore(): Promise<DatabaseState> {
         ebayMarketRules: Array.isArray(parsed.ebayMarketRules)
           ? parsed.ebayMarketRules
           : DEFAULT_EBAY_MARKET_RULES,
+        apiKeys: parsed.apiKeys ?? {},
         lastScrapedAt: parsed.lastScrapedAt ?? null,
       };
       return state;
@@ -274,13 +277,53 @@ export async function deleteProduct(id: string): Promise<boolean> {
 }
 
 export async function resetDemoData(): Promise<DatabaseState> {
+  const prev = await loadStore();
   const demoProducts = await mockScraper.scrape('');
   const next: DatabaseState = {
     settings: { ...DEFAULT_SETTINGS },
     products: demoProducts,
     ebayMarketRules: [...DEFAULT_EBAY_MARKET_RULES],
+    apiKeys: prev.apiKeys ?? {},
     lastScrapedAt: new Date().toISOString(),
   };
   saveState(next);
   return next;
+}
+
+export async function getResolvedApiKeys(): Promise<ApiKeysConfig> {
+  const db = await loadStore();
+  return {
+    rakutenAppId: (db.apiKeys?.rakutenAppId || process.env.RAKUTEN_APP_ID || '').trim(),
+    yahooAppId: (db.apiKeys?.yahooAppId || process.env.YAHOO_APP_ID || '').trim(),
+  };
+}
+
+export async function getApiKeysStatus(): Promise<ApiKeysStatus> {
+  const db = await loadStore();
+  const uiRakuten = (db.apiKeys?.rakutenAppId || '').trim();
+  const envRakuten = (process.env.RAKUTEN_APP_ID || '').trim();
+  const uiYahoo = (db.apiKeys?.yahooAppId || '').trim();
+  const envYahoo = (process.env.YAHOO_APP_ID || '').trim();
+
+  return {
+    rakutenConfigured: Boolean(uiRakuten || envRakuten),
+    yahooConfigured: Boolean(uiYahoo || envYahoo),
+    rakutenSource: uiRakuten ? 'ui' : envRakuten ? 'env' : 'none',
+    yahooSource: uiYahoo ? 'ui' : envYahoo ? 'env' : 'none',
+  };
+}
+
+export async function saveApiKeys(partial: Partial<ApiKeysConfig>): Promise<ApiKeysStatus> {
+  const db = await loadStore();
+  const nextApiKeys: Partial<ApiKeysConfig> = {
+    ...(db.apiKeys ?? {}),
+  };
+  if (partial.rakutenAppId !== undefined) {
+    nextApiKeys.rakutenAppId = partial.rakutenAppId.trim();
+  }
+  if (partial.yahooAppId !== undefined) {
+    nextApiKeys.yahooAppId = partial.yahooAppId.trim();
+  }
+  saveState({ ...db, apiKeys: nextApiKeys });
+  return getApiKeysStatus();
 }

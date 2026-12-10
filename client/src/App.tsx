@@ -5,6 +5,7 @@ import {
   Download,
   ExternalLink,
   Filter,
+  KeyRound,
   Package,
   Plus,
   RefreshCw,
@@ -21,11 +22,13 @@ import {
   removeProduct,
   resetDemo,
   runScrape,
+  saveApiKeys,
   saveSettings,
   updateEbayPrice,
   updateListingStatus,
 } from './api';
 import {
+  ApiKeysStatus,
   EvaluatedProduct,
   ListingStatus,
   ProfitSettings,
@@ -65,9 +68,20 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Scrape controls
-  const [scrapeSource, setScrapeSource] = useState<ScrapeTarget>('mock');
+  const [scrapeSource, setScrapeSource] = useState<ScrapeTarget>('all_api');
   const [scrapeKeyword, setScrapeKeyword] = useState('SAR');
   const [scrapeReports, setScrapeReports] = useState<ScrapeSourceReport[]>([]);
+
+  // Official API keys status & modal
+  const [apiKeysStatus, setApiKeysStatus] = useState<ApiKeysStatus>({
+    rakutenConfigured: false,
+    yahooConfigured: false,
+    rakutenSource: 'none',
+    yahooSource: 'none',
+  });
+  const [showApiModal, setShowApiModal] = useState(false);
+  const [apiKeyForm, setApiKeyForm] = useState({ rakutenAppId: '', yahooAppId: '' });
+  const [savingApiKeys, setSavingApiKeys] = useState(false);
 
   // Filters
   const [pickupOnly, setPickupOnly] = useState(true);
@@ -98,6 +112,7 @@ export default function App() {
         setProducts(data.products);
         setSettings(data.settings);
         setSettingsDraft(data.settings);
+        setApiKeysStatus(data.apiKeysStatus);
         setLastScrapedAt(data.lastScrapedAt);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'データ取得に失敗しました');
@@ -236,6 +251,25 @@ export default function App() {
     }
   }
 
+  async function handleSaveApiKeys(e: FormEvent) {
+    e.preventDefault();
+    setSavingApiKeys(true);
+    setErrorMsg(null);
+    try {
+      const payload: { rakutenAppId?: string; yahooAppId?: string } = {};
+      if (apiKeyForm.rakutenAppId.trim()) payload.rakutenAppId = apiKeyForm.rakutenAppId.trim();
+      if (apiKeyForm.yahooAppId.trim()) payload.yahooAppId = apiKeyForm.yahooAppId.trim();
+      const status = await saveApiKeys(payload);
+      setApiKeysStatus(status);
+      setApiKeyForm({ rakutenAppId: '', yahooAppId: '' });
+      setShowApiModal(false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'APIキー保存に失敗しました');
+    } finally {
+      setSavingApiKeys(false);
+    }
+  }
+
   async function handleAddManual(e: FormEvent) {
     e.preventDefault();
     try {
@@ -287,6 +321,10 @@ export default function App() {
           </div>
         </div>
         <div className="header-actions">
+          <button className="btn" onClick={() => setShowApiModal(true)}>
+            <KeyRound size={15} color={apiKeysStatus.rakutenConfigured || apiKeysStatus.yahooConfigured ? '#34d399' : '#fbbf24'} />
+            APIキー設定
+          </button>
           <button className="btn btn-primary" onClick={() => setShowAddModal(true)}>
             <Plus size={16} />
             手動登録
@@ -356,22 +394,35 @@ export default function App() {
         </div>
       </section>
 
-      {/* Scraper Control Panel */}
+      {/* Scraper / Official API Control Panel */}
       <section className="panel">
-        <h2 className="panel-title">
-          <Search size={16} />
-          国内サイト スクレイピング実行
-        </h2>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          <h2 className="panel-title" style={{ margin: 0 }}>
+            <Search size={16} />
+            国内在庫データ取得（公式API / スクレイピング）
+          </h2>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span className={`badge ${apiKeysStatus.rakutenConfigured ? 'badge-pickup' : 'badge-mock'}`}>
+              楽天API: {apiKeysStatus.rakutenConfigured ? '設定済み' : '未設定'}
+            </span>
+            <span className={`badge ${apiKeysStatus.yahooConfigured ? 'badge-pickup' : 'badge-mock'}`}>
+              Yahoo! API: {apiKeysStatus.yahooConfigured ? '設定済み' : '未設定'}
+            </span>
+          </div>
+        </div>
         <form className="scrape-form" onSubmit={handleScrape}>
           <select
             className="select"
             value={scrapeSource}
             onChange={(e) => setScrapeSource(e.target.value as ScrapeTarget)}
           >
+            <option value="all_api">★ 楽天 + Yahoo!ショッピング（公式API・安全）</option>
+            <option value="rakuten">楽天市場（公式API）</option>
+            <option value="yahoo">Yahoo!ショッピング（公式API）</option>
             <option value="mock">デモデータ（動作確認用サンプル）</option>
-            <option value="cardrush">カードラッシュ（実サイト取得）</option>
-            <option value="hareruya2">晴れる屋2（実サイト取得）</option>
-            <option value="all_live">カードラッシュ + 晴れる屋2（両方取得）</option>
+            <option value="cardrush">カードラッシュ（HTMLスクレイピング）</option>
+            <option value="hareruya2">晴れる屋2（HTMLスクレイピング）</option>
+            <option value="all_live">カードラッシュ + 晴れる屋2（HTML両方）</option>
           </select>
 
           <input
@@ -384,7 +435,7 @@ export default function App() {
 
           <button className="btn btn-emerald" type="submit" disabled={scraping}>
             <RefreshCw size={15} className={scraping ? 'spin' : ''} />
-            {scraping ? '収集中...' : '在庫をスクレイピング'}
+            {scraping ? '取得中...' : '在庫データを取得'}
           </button>
         </form>
 
@@ -691,6 +742,76 @@ export default function App() {
           </table>
         )}
       </div>
+
+      {/* API Key Settings Modal */}
+      {showApiModal && (
+        <div className="modal-backdrop" onClick={() => setShowApiModal(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>公式APIキー設定（楽天 / Yahoo!ショッピング）</h2>
+            <p style={{ fontSize: '0.82rem', color: '#94a3b8', marginTop: 0 }}>
+              キーはローカルの <code>server/data/db.json</code>（Git除外済み）に保存されます。
+              <code>server/.env</code> での設定にも対応しています。
+            </p>
+            <form onSubmit={handleSaveApiKeys}>
+              <div className="modal-grid">
+                <div className="field full">
+                  <label>
+                    楽天市場 アプリケーションID (RAKUTEN_APP_ID){' '}
+                    <span className={`badge ${apiKeysStatus.rakutenConfigured ? 'badge-pickup' : 'badge-mock'}`}>
+                      {apiKeysStatus.rakutenConfigured ? `設定済み (${apiKeysStatus.rakutenSource})` : '未設定'}
+                    </span>
+                  </label>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="例: 1012345678901234567（変更する場合のみ入力）"
+                    value={apiKeyForm.rakutenAppId}
+                    onChange={(e) =>
+                      setApiKeyForm({ ...apiKeyForm, rakutenAppId: e.target.value })
+                    }
+                  />
+                  <div className="cost-sub" style={{ marginTop: 4 }}>
+                    <a href="https://webservice.rakuten.co.jp/" target="_blank" rel="noreferrer">
+                      Rakuten Developers で無料発行 <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
+                    </a>
+                  </div>
+                </div>
+
+                <div className="field full">
+                  <label>
+                    Yahoo!ショッピング Client ID (YAHOO_APP_ID){' '}
+                    <span className={`badge ${apiKeysStatus.yahooConfigured ? 'badge-pickup' : 'badge-mock'}`}>
+                      {apiKeysStatus.yahooConfigured ? `設定済み (${apiKeysStatus.yahooSource})` : '未設定'}
+                    </span>
+                  </label>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="例: dj00aiZpPV...（変更する場合のみ入力）"
+                    value={apiKeyForm.yahooAppId}
+                    onChange={(e) =>
+                      setApiKeyForm({ ...apiKeyForm, yahooAppId: e.target.value })
+                    }
+                  />
+                  <div className="cost-sub" style={{ marginTop: 4 }}>
+                    <a href="https://e.developer.yahoo.co.jp/" target="_blank" rel="noreferrer">
+                      Yahoo!デベロッパーネットワークで無料発行 <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
+                    </a>
+                  </div>
+                </div>
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => setShowApiModal(false)}>
+                  閉じる
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingApiKeys}>
+                  {savingApiKeys ? '保存中...' : '保存する'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Manual Add Modal */}
       {showAddModal && (

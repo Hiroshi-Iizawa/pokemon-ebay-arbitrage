@@ -1,6 +1,13 @@
-export type SourceId = 'mock' | 'cardrush' | 'hareruya2';
-export type ScrapeTarget = SourceId | 'all_live' | 'all';
+export type SourceId = 'mock' | 'rakuten' | 'yahoo' | 'cardrush' | 'hareruya2';
+export type ScrapeTarget = SourceId | 'all_api' | 'all_live' | 'all';
 export type ListingStatus = 'none' | 'candidate' | 'listed' | 'out_of_stock_alert';
+
+export interface ApiKeysStatus {
+  rakutenConfigured: boolean;
+  yahooConfigured: boolean;
+  rakutenSource: 'env' | 'ui' | 'none';
+  yahooSource: 'env' | 'ui' | 'none';
+}
 
 export interface ProfitSettings {
   usdJpyRate: number;
